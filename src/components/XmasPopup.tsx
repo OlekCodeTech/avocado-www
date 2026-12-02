@@ -11,13 +11,7 @@ import { consentDecided } from "./Consent";
    Każda grafika znika sama po terminie swojej akcji i nie pokazuje się na swojej własnej podstronie. */
 type Item = { img: string; w: number; h: number; alt: string; label: string; href: string; until: string; skip: string[]; event?: string };
 const ITEMS: Item[] = [
-  {
-    img: "/img/popup-swieta-2026-b.webp", w: 1080, h: 1350,
-    alt: "Spotkania świąteczne w Avocado 11–12.12.2026 – rezerwacje grupowe, liczba miejsc ograniczona. Tel. 511 647 111",
-    label: "Spotkania świąteczne – rezerwuj dla grupy",
-    href: "/wydarzenia/#rezerwacja-grupowa", event: "avo:group",
-    until: "2026-12-12T23:59:59", skip: ["/wydarzenia"],
-  },
+  // spotkania świąteczne zdjęte z popupu 02.12.2026 na prośbę Avocado – zostaje sam catering
   {
     img: "/img/popup-catering-2026.webp", w: 1080, h: 1534,
     alt: "Catering świąteczny od Avocado – zamówienia do 18 grudnia, odbiór 24 grudnia, dostawa gratis w Sieradzu. Tel. 511 647 111",
