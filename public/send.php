@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 /* Avocado — odbiór zgłoszeń ze strony (planer „Zacznij planować” i zapis na powiadomienia o wydarzeniach).
    Formularz wysyła JSON metodą POST; skrypt sprawdza dane i wysyła e-mail do Avocado.
-   Niczego nie zapisuje na serwerze poza licznikiem zgłoszeń z jednego adresu IP (ochrona przed zalewaniem skrzynki). */
+   Od 03.12.2026 każde zgłoszenie (także odrzucone przez pułapkę na boty) trafia też do archiwum POZA katalogiem strony
+   (/home/yzudqhv/avocado-dane/zgloszenia-RRRR-MM.jsonl) – żeby żadne zamówienie nie zginęło, gdy poczta zawiedzie.
+   Pobieranie: python tools/pull-orders.py */
 
 const MAIL_TO     = 'pmarcisiak@restauracjaavocado.pl';
 const MAIL_FROM   = 'kontakt@restauracjaavocado.pl';   // skrzynka w domenie strony — inaczej poczta trafi do spamu
@@ -40,6 +42,24 @@ function clean(mixed $v, int $max, bool $multiline = false): string
     return function_exists('mb_substr') ? mb_substr($v, 0, $max, 'UTF-8') : substr($v, 0, $max);
 }
 
+/** Dopisuje zgłoszenie do archiwum (jedna linia JSON). Katalog leży poza katalogiem www – nie da się go otworzyć z przeglądarki. */
+function archive(array $rec): void
+{
+    $dir = dirname(__DIR__) . '/avocado-dane';
+    if (!is_dir($dir)) { @mkdir($dir, 0700, true); }
+    if (!is_dir($dir) || !is_writable($dir)) {           // awaryjnie: katalog w www zablokowany przez .htaccess
+        $dir = __DIR__ . '/_dane';
+        if (!is_dir($dir)) { @mkdir($dir, 0700, true); @file_put_contents($dir . '/.htaccess', "Require all denied
+Deny from all
+"); }
+    }
+    $rec = ['czas' => date('Y-m-d H:i:s'), 'ip' => $_SERVER['REMOTE_ADDR'] ?? ''] + $rec;
+    if (@file_put_contents($dir . '/zgloszenia-' . date('Y-m') . '.jsonl', json_encode($rec, JSON_UNESCAPED_UNICODE) . "
+", FILE_APPEND | LOCK_EX) === false) {
+        error_log('Avocado: nie zapisano zgłoszenia do archiwum');
+    }
+}
+
 function header_text(string $v): string
 {
     return '=?UTF-8?B?' . base64_encode($v) . '?=';
@@ -63,10 +83,10 @@ if (!is_array($d)) {
     out(400, ['ok' => false, 'error' => 'json']);
 }
 
-// pułapka na boty: udajemy sukces, nic nie wysyłamy
-if (!empty($d['company_website']) || (int) ($d['fill_seconds'] ?? 0) < MIN_FILL_S) {
-    out(200, ['ok' => true]);
-}
+// pułapka na boty: NIE odrzucamy już po cichu (03.12.2026 – przeglądarka Facebooka na Androidzie sama wypełniła
+// ukryte pole i zamówienie AV1201-DWE5 przepadło). Podejrzane zgłoszenie idzie normalnie, z „[DO SPRAWDZENIA]” w temacie;
+// przed zalewem spamu chroni limit zgłoszeń z jednego IP.
+$suspect = !empty($d['company_website']) || (int) ($d['fill_seconds'] ?? 0) < MIN_FILL_S;
 
 $form = match ($d['form'] ?? '') { 'newsletter' => 'newsletter', 'swieta' => 'swieta', 'catering' => 'catering', default => 'planer' };
 
@@ -128,6 +148,7 @@ if ($form === 'newsletter') {
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) { $errors[] = 'email'; }
 }
 if ($errors) {
+    archive(['status' => 'odrzucone – błędy: ' . implode(',', $errors), 'dane' => $d]);
     out(422, ['ok' => false, 'error' => 'validation', 'fields' => $errors]);
 }
 
@@ -153,7 +174,7 @@ if ($form === 'catering') {
     $fmtAddr = fn(array $a): string => $a['street'] . ' ' . $a['building'] . ', ' . $a['postcode'] . ' ' . $a['city'];
     $notes   = clean($d['notes'] ?? '', 1000, true);
     $free    = $total >= (int) $cat['freeDeliveryFrom'];
-    $subject = 'Catering świąteczny – zamówienie ' . $ref . ' – ' . $total . ' zł – ' . $name;
+    $subject = ($suspect ? '[DO SPRAWDZENIA] ' : '') . 'Catering świąteczny – zamówienie ' . $ref . ' – ' . $total . ' zł – ' . $name;
     $body  = "Nowe zamówienie cateringu świątecznego 2026 (formularz na restauracjaavocado.pl/catering/).\n";
     $body .= "Numer zgłoszenia: " . $ref . "\n\n";
     $body .= "ZAMÓWIONE PRODUKTY\n" . implode("\n", $lines) . "\n\n";
@@ -239,6 +260,8 @@ Uwagi:
     $replyName = $name;
 }
 
+if ($suspect && $form !== 'catering') { $subject = '[DO SPRAWDZENIA] ' . $subject; }
+if ($suspect) { $body .= "\n(Uwaga: formularz wyglądał na wypełniony automatycznie – sprawdźcie, czy zgłoszenie jest prawdziwe.)\n"; }
 $body .= "\n--\nWysłano: " . date('Y-m-d H:i') . "\n";
 $body .= $line('Strona', $page);
 if ($reply !== '') {
@@ -266,6 +289,7 @@ if (is_string($dry) && $dry !== '') {
     $sent = @mail(MAIL_TO, header_text($subject), $encoded, $headers, '-f' . MAIL_FROM);
 }
 
+archive(['status' => $sent ? 'wysłano do restauracji' : 'BŁĄD wysyłki maila do restauracji', 'form' => $form, 'ref' => $ref ?? null, 'total' => $total ?? null, 'podejrzane' => $suspect, 'temat' => $subject, 'tresc' => $body]);
 if (!$sent) {
     error_log('Avocado formularz: mail() nie wysłał zgłoszenia (' . $form . ')');
     out(500, ['ok' => false, 'error' => 'mail']);
@@ -291,6 +315,7 @@ if ($form === 'catering') {
         @file_put_contents($dry, "\n\n===== KOPIA DLA KLIENTA\nTo: " . $email . "\nSubject: " . $cSubject . "\n" . $cHeaders . "\n\n" . $cBody, FILE_APPEND);
     } elseif (!@mail($email, header_text($cSubject), rtrim(chunk_split(base64_encode($cBody))), $cHeaders, '-f' . MAIL_FROM)) {
         error_log('Avocado formularz: nie wysłano kopii zamówienia cateringu do klienta');
+        archive(['status' => 'BŁĄD wysyłki kopii do klienta', 'ref' => $ref, 'email' => $email]);
     }
     out(200, ['ok' => true, 'ref' => $ref, 'total' => $total]);
 }
