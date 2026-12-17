@@ -1,6 +1,6 @@
 {
  "_opis": "Catering świąteczny 2026 – katalog z ulotki i wtyczki Eweliny (v1.2, 24.11.2026). Czyta go formularz (src/components/CateringOrder.tsx) i send.php (ponowne przeliczenie cen).",
- "deadline": "2026-12-18T23:59:59+01:00",
+ "deadline": "2026-12-21T23:59:59+01:00",
  "pickup": "24 grudnia 2026",
  "freeDeliveryFrom": 400,
  "deposit": 100,
