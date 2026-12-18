@@ -73,7 +73,7 @@ export default function CateringOrder() {
     return (
       <div className="co__closed">
         <h3>Przyjmowanie zamówień zakończone</h3>
-        <p>Zamówienia na catering świąteczny 2026 przyjmowaliśmy do 21 grudnia. W sprawie dostępności zadzwońcie: <a href={CONTACT.phoneHref}>{CONTACT.phone}</a>.</p>
+        <p>Zamówienia na catering świąteczny 2026 przyjmowaliśmy do 18 grudnia. W sprawie dostępności zadzwońcie: <a href={CONTACT.phoneHref}>{CONTACT.phone}</a>.</p>
       </div>
     );
   }
